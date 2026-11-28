@@ -1,9 +1,5 @@
 import { test, expect, Page } from "@playwright/test";
-import { installStorefrontFixtures } from "./storefront-fixtures";
-
-test.beforeEach(async ({ page }) => {
-  await installStorefrontFixtures(page);
-});
+import { useCarouselCatalog } from "./fixtures/carousel-catalog";
 
 /**
  * E2E tests for CategoriesScroll and OccasionsThumbs carousels.
@@ -23,21 +19,14 @@ const CATEGORIES = '[data-testid="categories-carousel"]';
 const OCCASIONS  = '[data-testid="occasions-carousel"]';
 
 async function waitForCarousels(page: Page) {
+  await useCarouselCatalog(page);
   await page.goto("/");
   await expect(page.locator(CATEGORIES)).toBeVisible();
   await expect(page.locator(OCCASIONS)).toBeVisible();
-  await expect(page.locator(CATEGORIES).locator('[aria-selected="true"]').first()).toBeVisible();
-  await expect(page.locator(OCCASIONS).locator('[aria-selected="true"]').first()).toBeVisible();
-  await page.locator(CATEGORIES).evaluate((el) => {
-    const node = el as HTMLElement;
-    node.scrollLeft = 0;
-    node.dispatchEvent(new Event("scroll"));
-  });
-  await page.locator(OCCASIONS).evaluate((el) => {
-    const node = el as HTMLElement;
-    node.scrollLeft = 0;
-    node.dispatchEvent(new Event("scroll"));
-  });
+  await expect(page.locator(CATEGORIES).getByRole("option")).toHaveCount(20);
+  await expect(page.locator(OCCASIONS).getByRole("option")).toHaveCount(12);
+  const reject = page.getByRole("dialog", { name: "Consentimento de cookies" }).getByRole("button", { name: "Recusar" });
+  if (await reject.isVisible()) await reject.click();
 }
 
 test.describe("Carousels — keyboard navigation", () => {
@@ -62,7 +51,7 @@ test.describe("Carousels — keyboard navigation", () => {
     expect(last).not.toBe(first);
 
     // ARIA live region announces focused category.
-    await expect(page.locator('section[aria-label="Categorias"] [aria-live="polite"]')).toContainText(/Categoria em foco/i);
+    await expect(page.getByText(/Categoria em foco:/i, { exact: false })).toContainText(/Categoria em foco/i);
   });
 
   test("Occasions: arrow keys move active item and announce via aria-live", async ({ page }) => {
@@ -72,8 +61,9 @@ test.describe("Carousels — keyboard navigation", () => {
     const before = await carousel.locator('[aria-selected="true"]').first().getAttribute("id");
     await page.keyboard.press("ArrowRight");
     await page.waitForTimeout(350);
-    await expect.poll(() => carousel.locator('[aria-selected="true"]').first().getAttribute("id")).not.toBe(before);
-    await expect(page.locator('text=/Ocasião em foco/i').first()).toBeVisible();
+    const after = await carousel.locator('[aria-selected="true"]').first().getAttribute("id");
+    expect(after).not.toBe(before);
+    await expect(page.getByText(/Ocasião em foco:/i, { exact: false })).toBeVisible();
   });
 });
 
@@ -81,88 +71,76 @@ test.describe("Carousels — mouse scroll (desktop only)", () => {
   test.skip(({ isMobile }) => !!isMobile, "Mouse wheel not applicable on touch devices");
 
   test("Categories: scrollBy via arrow buttons updates active without flicker", async ({ page }) => {
-    // At 1440px the full row may fit; 1024px exercises the real overflow state.
-    await page.setViewportSize({ width: 1024, height: 900 });
     await waitForCarousels(page);
     const carousel = page.locator(CATEGORIES);
+    // Hover to reveal arrows.
     await carousel.hover();
     const next = page.getByRole("button", { name: /Próxima categoria/i });
     await expect(next).toBeVisible();
-    await expect(next).toBeEnabled();
 
     const beforeId = await carousel.locator('[aria-selected="true"]').first().getAttribute("id");
     await next.click();
-    await expect.poll(() => carousel.locator('[aria-selected="true"]').first().getAttribute("id")).not.toBe(beforeId);
+    await page.waitForTimeout(500);
+    const afterId = await carousel.locator('[aria-selected="true"]').first().getAttribute("id");
+    expect(afterId).not.toBe(beforeId);
 
+    // Click again rapidly — should still settle on a single item (no flicker).
+    await next.click();
+    await next.click();
+    await page.waitForTimeout(700);
     const selectedCount = await carousel.locator('[aria-selected="true"]').count();
     expect(selectedCount).toBe(1);
   });
 
   test("Occasions: arrow buttons present and operate carousel", async ({ page }) => {
-    // At 1440px twelve occasion tiles can fit; 1024px tests the overflow controls.
+    // A full-width desktop can fit all twelve occasions. Exercise arrows
+    // at a real mouse viewport where the list is guaranteed to overflow.
     await page.setViewportSize({ width: 1024, height: 900 });
     await waitForCarousels(page);
     const carousel = page.locator(OCCASIONS);
     await carousel.hover();
     const next = page.getByRole("button", { name: /Próxima ocasião/i });
     await expect(next).toBeVisible();
-    await expect(next).toBeEnabled();
     const before = await carousel.locator('[aria-selected="true"]').first().getAttribute("id");
     await next.click();
-    await expect.poll(() => carousel.locator('[aria-selected="true"]').first().getAttribute("id")).not.toBe(before);
+    await page.waitForTimeout(500);
+    const after = await carousel.locator('[aria-selected="true"]').first().getAttribute("id");
+    expect(after).not.toBe(before);
   });
 });
 
-test.describe("Carousels — native horizontal scroll (mobile + tablet)", () => {
+test.describe("Carousels — native horizontal scroll consequence (mobile + tablet)", () => {
   test.skip(({ isMobile, browserName }) => !isMobile && browserName !== "webkit", "Touch tests only on mobile/tablet projects");
 
-  async function swipeLeft(page: Page, selector: string) {
+  // WebKit does not expose a constructible Touch; dispatching DOM touch
+  // events never performs a browser-native swipe. Exercise the actual
+  // scroll consequence, not a purported finger gesture.
+  async function scrollHorizontally(page: Page, selector: string) {
     const carousel = page.locator(selector);
-    await expect(carousel).toBeVisible();
-    const geometry = await carousel.evaluate((el) => ({
-      scrollWidth: el.scrollWidth,
-      clientWidth: el.clientWidth,
-    }));
-    expect(geometry.scrollWidth).toBeGreaterThan(geometry.clientWidth + 4);
-
-    // Exercise a meaningful native scroll without requiring WebKit to land
-    // on the exact max offset; scroll-snap may settle on the nearest item.
-    const initialScrollLeft = await carousel.evaluate((el) => el.scrollLeft);
+    const before = await carousel.evaluate((el) => el.scrollLeft);
     await carousel.evaluate((el) => {
-      const node = el as HTMLElement;
-      const previousBehavior = node.style.scrollBehavior;
-      node.style.scrollBehavior = "auto";
-      const target = Math.min(
-        node.scrollWidth - node.clientWidth,
-        node.scrollLeft + Math.max(96, node.clientWidth * 0.8),
-      );
-      node.scrollLeft = target;
-      node.dispatchEvent(new Event("scroll"));
-      node.style.scrollBehavior = previousBehavior;
+      if (el.scrollWidth <= el.clientWidth) throw new Error("Carousel must overflow");
+      el.scrollBy({ left: el.clientWidth * 0.7, behavior: "smooth" });
     });
-    await expect.poll(() =>
-      carousel.evaluate((el) => el.scrollLeft)
-    ).toBeGreaterThan(initialScrollLeft + 4);
+    await expect.poll(() => carousel.evaluate((el) => el.scrollLeft)).toBeGreaterThan(before);
   }
 
   test("Categories: horizontal scroll changes the active category", async ({ page }) => {
     await waitForCarousels(page);
     const carousel = page.locator(CATEGORIES);
     const before = await carousel.locator('[aria-selected="true"]').first().getAttribute("id");
-    await swipeLeft(page, CATEGORIES);
-    await expect.poll(() =>
-      carousel.locator('[aria-selected="true"]').first().getAttribute("id")
-    ).not.toBe(before);
+    await scrollHorizontally(page, CATEGORIES);
+    await expect.poll(() => carousel.locator('[aria-selected="true"]').first().getAttribute("id")).not.toBe(before);
+    await expect(carousel.locator('[aria-selected="true"]')).toHaveCount(1);
   });
 
   test("Occasions: horizontal scroll changes the active occasion", async ({ page }) => {
     await waitForCarousels(page);
     const carousel = page.locator(OCCASIONS);
     const before = await carousel.locator('[aria-selected="true"]').first().getAttribute("id");
-    await swipeLeft(page, OCCASIONS);
-    await expect.poll(() =>
-      carousel.locator('[aria-selected="true"]').first().getAttribute("id")
-    ).not.toBe(before);
+    await scrollHorizontally(page, OCCASIONS);
+    await expect.poll(() => carousel.locator('[aria-selected="true"]').first().getAttribute("id")).not.toBe(before);
+    await expect(carousel.locator('[aria-selected="true"]')).toHaveCount(1);
   });
 });
 

@@ -22,8 +22,8 @@ const PRODUCT = {
   badge: "Destaque",
   rating: 5,
   images: [
-    "https://images.unsplash.com/photo-1603006905003-be475563bc59?w=900",
-    "https://images.unsplash.com/photo-1602874801007-bd458bb1b8b6?w=900",
+    "/src/assets/category-sabonetes.webp",
+    "/src/assets/category-sabonetes.webp",
   ],
   features: ["Produção artesanal", "Personalização"],
   keywords: ["kit", "artesanal"],
@@ -117,7 +117,7 @@ const SEO = {
   site_title: "Empório LeleCute — Teste automatizado",
   site_description: "Catálogo sintético para testes E2E.",
   site_keywords: "teste, catálogo",
-  og_image: "https://emporiolelecute.com.br/og-image.webp",
+  og_image: "/og-image.webp",
   twitter_handle: "",
   google_verification: "",
   bing_verification: "",
@@ -132,7 +132,7 @@ const SETTINGS = [
   { key: "seo_config", value: SEO },
   { key: "payment_config", value: { pix_discount: 5, installments: 3, accepted_methods: { pix: true, credit_card: true, boleto: false } } },
   { key: "footer_config", value: {} },
-  { key: "contact_info", value: { whatsapp: "5541992214299", email: "qa@example.invalid" } },
+  { key: "contact_info", value: { whatsapp: "5500000000000", email: "qa@example.invalid" } },
 ];
 
 function payloadFor(pathname: string): unknown {

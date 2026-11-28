@@ -23,6 +23,7 @@ async function robotsContent(page: Page) {
 async function openAndSettle(page: Page, url: string) {
   await page.goto(url, { waitUntil: "domcontentloaded" });
   await expect(page.locator("main")).toBeVisible();
+  await expect(page.locator('link[rel="canonical"]')).toHaveCount(1);
   await expect.poll(() => canonicalHref(page)).not.toBeNull();
 }
 
@@ -41,22 +42,23 @@ test.describe("SEO — canonical em páginas filtradas", () => {
     expect(new URL(href!).pathname).toBe("/produtos");
     expect(new URL(href!).search).toBe("");
     await expect.poll(() => robotsContent(page)).toContain("noindex");
+    await expect(page.locator('meta[name="robots"]')).toHaveCount(1);
   });
 
   test("canonical permanece sem parâmetros após reload", async ({ page }) => {
     await openAndSettle(page, "/produtos?ocasiao=maternidade&search=lavanda");
+    await expect.poll(() => robotsContent(page)).toContain("noindex");
     const before = await canonicalHref(page);
 
-    // Full document navigation to the same URL verifies reload persistence.
-    // WebKit's page.reload() can be cancelled by its policy check in this local fixture.
-    await page.goto(page.url(), { waitUntil: "domcontentloaded" });
+    await page.reload({ waitUntil: "domcontentloaded" });
     await expect(page.locator("main")).toBeVisible();
     await expect.poll(() => canonicalHref(page)).toBe(before);
 
     const after = await canonicalHref(page);
     expect(new URL(after!).search).toBe("");
     // Nunca deve haver mais de um canonical na página.
-    expect(await page.locator('link[rel="canonical"]').count()).toBe(1);
+    await expect(page.locator('link[rel="canonical"]')).toHaveCount(1);
+    await expect.poll(() => robotsContent(page)).toContain("noindex");
   });
 
   test("página de categoria canonicaliza para si mesma", async ({ page }) => {

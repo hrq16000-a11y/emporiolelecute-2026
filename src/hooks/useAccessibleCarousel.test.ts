@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { renderHook, act } from "@testing-library/react";
 import { useAccessibleCarousel } from "./useAccessibleCarousel";
 
-function setupDom(total: number, itemW = 100, viewport = 100) {
+function setupDom(total: number, itemW = 100, viewport = 100, offset = 0, scale = 1) {
   const scroller = document.createElement("div");
   Object.defineProperty(scroller, "clientWidth", { configurable: true, value: viewport });
   Object.defineProperty(scroller, "scrollWidth", { configurable: true, value: itemW * total });
@@ -12,7 +12,7 @@ function setupDom(total: number, itemW = 100, viewport = 100) {
     width, height: 50, toJSON: () => ({}),
   } as DOMRect);
   Object.defineProperty(scroller, "getBoundingClientRect", {
-    configurable: true, value: () => rect(0, viewport),
+    configurable: true, value: () => rect(offset, viewport * scale),
   });
   scroller.scrollTo = vi.fn((opts: ScrollToOptions) => {
     scroller.scrollLeft = opts.left ?? 0;
@@ -24,7 +24,7 @@ function setupDom(total: number, itemW = 100, viewport = 100) {
   for (let i = 0; i < total; i++) {
     const el = document.createElement("a");
     Object.defineProperty(el, "getBoundingClientRect", {
-      configurable: true, value: () => rect(i * itemW - scroller.scrollLeft, itemW),
+      configurable: true, value: () => rect(offset + (i * itemW - scroller.scrollLeft) * scale, itemW * scale),
     });
     el.focus = vi.fn();
     items.push(el);
@@ -33,8 +33,8 @@ function setupDom(total: number, itemW = 100, viewport = 100) {
 }
 
 /** Render hook with DOM attached AND scroll listener wired up. */
-function mount(total: number, itemW = 100, viewport = 100, threshold?: number) {
-  const dom = setupDom(total, itemW, viewport);
+function mount(total: number, itemW = 100, viewport = 100, threshold?: number, offset = 0, scale = 1) {
+  const dom = setupDom(total, itemW, viewport, offset, scale);
   // Start with total=0 so first effect doesn't add a listener; then rerender
   // with the real total — at that point refs are set and the listener attaches.
   const { result, rerender } = renderHook(
@@ -112,5 +112,39 @@ describe("useAccessibleCarousel — keyboard navigation", () => {
     expect((scroller as HTMLDivElement).scrollBy).toHaveBeenCalledWith(
       expect.objectContaining({ left: expect.any(Number), behavior: "smooth" }),
     );
+  });
+});
+
+describe("useAccessibleCarousel — keyboard intent ownership", () => {
+  it("keeps End selected through intermediate scroll events, then returns to geometry on direct input", () => {
+    const { result, scroller } = mount(4);
+    act(() => result.current.onKeyDown({ key: "End", preventDefault: vi.fn() } as unknown as React.KeyboardEvent<HTMLDivElement>));
+    expect(result.current.activeIdx).toBe(3);
+
+    // Native smooth scroll may publish positions of several other cards.
+    scrollTo(scroller, 90);
+    scrollTo(scroller, 190);
+    expect(result.current.activeIdx).toBe(3);
+
+    // A user-controlled wheel or touch/drag must regain selection ownership.
+    act(() => { scroller.dispatchEvent(new Event("wheel")); });
+    scrollTo(scroller, 100);
+    expect(result.current.activeIdx).toBe(1);
+
+    act(() => result.current.onKeyDown({ key: "Home", preventDefault: vi.fn() } as unknown as React.KeyboardEvent<HTMLDivElement>));
+    expect(result.current.activeIdx).toBe(0);
+    act(() => result.current.pointerHandlers.onPointerDown({ pointerType: "touch" } as React.PointerEvent<HTMLDivElement>));
+    scrollTo(scroller, 200);
+    expect(result.current.activeIdx).toBe(2);
+  });
+});
+
+
+describe("useAccessibleCarousel — transformed layout", () => {
+  it("centers a keyboard target in scroll coordinates under an offset parent and scale", () => {
+    const { result, scroller } = mount(4, 100, 100, undefined, 240, 1.25);
+    act(() => result.current.onKeyDown({ key: "End", preventDefault: vi.fn() } as unknown as React.KeyboardEvent<HTMLDivElement>));
+    expect(scroller.scrollTo).toHaveBeenCalledWith(expect.objectContaining({ left: 300 }));
+    expect(result.current.activeIdx).toBe(3);
   });
 });

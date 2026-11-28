@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef, useCallback } from "react";
 import { ChevronLeft, ChevronRight, ZoomIn, X } from "lucide-react";
-import { Dialog, DialogContent } from "@/components/ui/dialog";
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
 import { optimizeImage } from "@/lib/image";
 import { BlurImage } from "@/components/BlurImage";
@@ -17,9 +17,23 @@ const ProductGallery = ({ images, productName, badge, layout = 'vertical' }: Pro
   const { enabled: reducedMotion } = useReducedMotion();
   const [currentIndex, setCurrentIndex] = useState(0);
   const [isZoomed, setIsZoomed] = useState(false);
-  const [isLoaded, setIsLoaded] = useState(false);
-  const [touchStart, setTouchStart] = useState<number | null>(null);
-  const [isPaused, setIsPaused] = useState(false);
+  const zoomButtonRef = useRef<HTMLButtonElement>(null);
+  const zoomOpenerRef = useRef<HTMLButtonElement | null>(null);
+
+  const openZoom = (trigger?: HTMLButtonElement) => {
+    zoomOpenerRef.current = trigger ?? zoomButtonRef.current;
+    setIsZoomed(true);
+  };
+
+  const restoreZoomFocus = (event: Event) => {
+    const opener = zoomOpenerRef.current;
+    const target = opener?.isConnected && opener.getClientRects().length > 0 ? opener : zoomButtonRef.current;
+    zoomOpenerRef.current = null;
+    if (target?.isConnected) {
+      event.preventDefault();
+      target.focus({ preventScroll: true });
+    }
+  };
 
   // Tira horizontal de miniaturas — refs e estado de bordas
   const thumbsRef = useRef<HTMLDivElement>(null);
@@ -32,10 +46,6 @@ const ProductGallery = ({ images, productName, badge, layout = 'vertical' }: Pro
     if (!el) return;
     setCanScrollLeft(el.scrollLeft > 4);
     setCanScrollRight(el.scrollLeft + el.clientWidth < el.scrollWidth - 4);
-  }, []);
-
-  useEffect(() => {
-    setIsLoaded(true);
   }, []);
 
   // Vibração tátil sutil ao trocar de slide (mobile, quando disponível)
@@ -76,8 +86,6 @@ const ProductGallery = ({ images, productName, badge, layout = 'vertical' }: Pro
     touchStartXRef.current = e.touches[0].clientX;
     touchStartYRef.current = e.touches[0].clientY;
     touchAxisRef.current = 'undecided';
-    setTouchStart(e.touches[0].clientX);
-    setIsPaused(true);
   };
 
   const handleTouchMove = (e: React.TouchEvent) => {
@@ -97,62 +105,39 @@ const ProductGallery = ({ images, productName, badge, layout = 'vertical' }: Pro
     }
   };
 
-  const handleTouchEnd = (e: React.TouchEvent) => {
-    if (touchStart === null) {
-      setIsPaused(false);
-      touchAxisRef.current = 'undecided';
-      return;
-    }
-
-    const wasHorizontal = touchAxisRef.current === 'horizontal';
-    const touchEnd = e.changedTouches[0].clientX;
-    const diff = touchStart - touchEnd;
-
-    if (wasHorizontal && Math.abs(diff) > 40) {
-      if (diff > 0) goToNext();
-      else goToPrevious();
-    }
-    setTouchStart(null);
+  const resetTouch = () => {
     touchAxisRef.current = 'undecided';
     touchStartXRef.current = null;
     touchStartYRef.current = null;
-    window.setTimeout(() => setIsPaused(false), 1500);
   };
 
-  // Keyboard navigation
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'ArrowLeft') goToPrevious();
-      if (e.key === 'ArrowRight') goToNext();
-      if (e.key === 'Escape') setIsZoomed(false);
-    };
+  const handleTouchEnd = (e: React.TouchEvent) => {
+    const startX = touchStartXRef.current;
+    const endX = e.changedTouches[0]?.clientX;
+    const wasHorizontal = touchAxisRef.current === 'horizontal';
+    resetTouch();
+    if (!wasHorizontal || startX === null || endX === undefined) return;
 
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [hapticTick]);
+    const diff = startX - endX;
+    if (Math.abs(diff) > 40) {
+      if (diff > 0) goToNext();
+      else goToPrevious();
+    }
+  };
 
-  // Autoplay suave (fade já aplicado via transition-opacity).
-  // Pausa em: zoom aberto, hover/touch/focus, aba oculta, prefers-reduced-motion, <2 imagens.
-  useEffect(() => {
-    if (images.length < 2 || isZoomed || isPaused || reducedMotion) return;
-    if (typeof window === 'undefined') return;
-    const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-    if (reduced) return;
-    if (typeof document !== 'undefined' && document.hidden) return;
-
-    const id = window.setInterval(() => {
-      setCurrentIndex((prev) => (prev === images.length - 1 ? 0 : prev + 1));
-    }, 5000);
-    return () => window.clearInterval(id);
-  }, [images.length, isZoomed, isPaused, reducedMotion]);
-
-  // Pausa autoplay quando a aba fica oculta
-  useEffect(() => {
-    if (typeof document === 'undefined') return;
-    const onVis = () => setIsPaused(document.hidden);
-    document.addEventListener('visibilitychange', onVis);
-    return () => document.removeEventListener('visibilitychange', onVis);
-  }, []);
+  // A foto só muda por intenção explícita. As setas atuam na galeria
+  // (incluindo seu lightbox), nunca em quantidade ou personalização.
+  // As miniaturas horizontais já tratam suas próprias teclas.
+  const handleGalleryKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || images.length < 2) return;
+    if (e.key === 'ArrowLeft') {
+      e.preventDefault();
+      goToPrevious();
+    } else if (e.key === 'ArrowRight') {
+      e.preventDefault();
+      goToNext();
+    }
+  };
 
   // Bordas da tira de thumbs (mostra/oculta setas)
   useEffect(() => {
@@ -175,21 +160,20 @@ const ProductGallery = ({ images, productName, badge, layout = 'vertical' }: Pro
     const node = thumbItemsRef.current[currentIndex];
     if (!el || !node) return;
     const target = node.offsetLeft - el.clientWidth / 2 + node.offsetWidth / 2;
-    el.scrollTo({ left: target, behavior: 'smooth' });
-  }, [currentIndex, layout]);
+    el.scrollTo({ left: target, behavior: reducedMotion ? 'auto' : 'smooth' });
+  }, [currentIndex, layout, reducedMotion]);
 
   const scrollThumbs = (dir: -1 | 1) => {
     const el = thumbsRef.current;
     if (!el) return;
-    el.scrollBy({ left: dir * Math.min(el.clientWidth * 0.7, 240), behavior: 'smooth' });
+    el.scrollBy({ left: dir * Math.min(el.clientWidth * 0.7, 240), behavior: reducedMotion ? 'auto' : 'smooth' });
   };
 
 
 
   return (
-    <div className={cn(
-      "relative w-full max-w-full min-w-0 overflow-hidden transition-all duration-500",
-      isLoaded ? "opacity-100 translate-y-0" : "opacity-0 translate-y-4",
+    <div onKeyDown={handleGalleryKeyDown} className={cn(
+      "relative w-full max-w-full min-w-0 overflow-hidden",
       layout === 'vertical' && "flex gap-4",
       layout === 'horizontal' && "sm:max-lg:flex sm:max-lg:w-fit sm:max-lg:mx-auto sm:max-lg:items-center sm:max-lg:justify-center sm:max-lg:gap-3 md:max-lg:gap-4 sm:max-lg:px-2"
     )}>
@@ -222,7 +206,7 @@ const ProductGallery = ({ images, productName, badge, layout = 'vertical' }: Pro
           ))}
           {images.length > 5 && (
             <button
-              onClick={() => setIsZoomed(true)}
+              onClick={(event) => openZoom(event.currentTarget)}
               className="w-16 h-16 md:w-20 md:h-20 rounded-lg bg-muted flex items-center justify-center text-muted-foreground hover:bg-muted/80 transition-colors"
             >
               +{images.length - 5}
@@ -287,14 +271,11 @@ const ProductGallery = ({ images, productName, badge, layout = 'vertical' }: Pro
         <div
           className="relative aspect-square sm:aspect-[4/5] w-full max-w-full rounded-xl sm:rounded-2xl overflow-hidden bg-muted/20 group cursor-pointer touch-pan-y select-none"
           data-testid="pdp-gallery-main"
-          onClick={() => setIsZoomed(true)}
+          onClick={() => openZoom()}
           onTouchStart={handleTouchStart}
           onTouchMove={handleTouchMove}
           onTouchEnd={handleTouchEnd}
-          onMouseEnter={() => setIsPaused(true)}
-          onMouseLeave={() => setIsPaused(false)}
-          onFocusCapture={() => setIsPaused(true)}
-          onBlurCapture={() => setIsPaused(false)}
+          onTouchCancel={resetTouch}
           role="region"
           aria-roledescription="carrossel"
           aria-label={`Galeria de imagens de ${productName}`}
@@ -304,9 +285,11 @@ const ProductGallery = ({ images, productName, badge, layout = 'vertical' }: Pro
             {images.map((image, index) => (
               <div
                 key={index}
+                data-gallery-slide={index}
+                aria-hidden={index !== currentIndex}
                 className={cn(
-                  "absolute inset-0 transition-opacity duration-700 ease-out motion-reduce:transition-none",
-                  index === currentIndex ? "opacity-100" : "opacity-0"
+                  "absolute inset-0 transition-opacity duration-[180ms] ease-out motion-reduce:transition-none",
+                  index === currentIndex ? "opacity-100 pointer-events-auto" : "opacity-0 pointer-events-none"
                 )}
               >
                 <BlurImage
@@ -318,7 +301,7 @@ const ProductGallery = ({ images, productName, badge, layout = 'vertical' }: Pro
                   priority={index === 0}
                   sizes="(max-width: 767px) calc(100vw - 2rem), (max-width: 1024px) 400px, 440px"
                   wrapperClassName="w-full h-full"
-                  className="object-cover object-center transition-transform duration-700 ease-out sm:group-hover:scale-105"
+                  className="object-cover object-center"
                 />
               </div>
             ))}
@@ -327,11 +310,13 @@ const ProductGallery = ({ images, productName, badge, layout = 'vertical' }: Pro
 
           {/* Zoom Button */}
           <button
+            type="button"
+            ref={zoomButtonRef}
             onClick={(e) => {
               e.stopPropagation();
-              setIsZoomed(true);
+              openZoom(e.currentTarget);
             }}
-            className="absolute bottom-4 right-4 hidden sm:flex p-2.5 bg-background/90 backdrop-blur-sm rounded-full opacity-0 group-hover:opacity-100 transition-all duration-300 hover:bg-background hover:scale-110 active:scale-95 shadow-md"
+            className="absolute bottom-4 right-4 inline-flex min-h-11 min-w-11 items-center justify-center p-2.5 bg-background/90 backdrop-blur-sm rounded-full opacity-0 group-hover:opacity-100 focus:opacity-100 transition-[opacity,background-color] duration-[160ms] ease-out hover:bg-background shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-background"
             aria-label="Ampliar imagem"
           >
             <ZoomIn className="h-5 w-5 text-foreground" />
@@ -542,16 +527,27 @@ const ProductGallery = ({ images, productName, badge, layout = 'vertical' }: Pro
 
       {/* Zoom Dialog - Fullscreen Gallery */}
       <Dialog open={isZoomed} onOpenChange={setIsZoomed}>
-        <DialogContent className="w-[calc(100vw-1rem)] max-w-[95vw] max-h-[95vh] p-0 bg-background/95 backdrop-blur-xl border-none overflow-hidden">
+        <DialogContent
+          hideCloseButton
+          onCloseAutoFocus={restoreZoomFocus}
+          className="w-[calc(100vw-1rem)] max-w-[95vw] max-h-[95vh] p-0 bg-background/95 backdrop-blur-xl border-none overflow-hidden motion-reduce:animate-none"
+        >
+          <DialogTitle className="sr-only">Imagem ampliada de {productName}</DialogTitle>
+          <DialogDescription className="sr-only">
+            {images.length > 1 ? "Use as setas ou miniaturas para trocar de fotografia. " : ""}
+            Pressione Escape ou use o botão Fechar ampliação para retornar à galeria.
+          </DialogDescription>
           <div className="relative h-full flex flex-col">
-            {/* Close Button */}
-            <button
-              onClick={() => setIsZoomed(false)}
-              className="absolute top-4 right-4 z-50 p-2 bg-background/80 rounded-full hover:bg-background transition-colors"
-              aria-label="Fechar"
-            >
-              <X className="h-5 w-5" />
-            </button>
+            {/* Close Button — um único controle nativo do Dialog. */}
+            <DialogClose asChild>
+              <button
+                type="button"
+                className="absolute top-4 right-4 z-50 inline-flex min-h-[44px] min-w-[44px] items-center justify-center bg-background/90 rounded-full hover:bg-background transition-colors duration-150 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+                aria-label="Fechar ampliação"
+              >
+                <X className="h-5 w-5" aria-hidden="true" />
+              </button>
+            </DialogClose>
 
             {/* Image Counter */}
             <div className="absolute top-4 left-4 z-50 px-3 py-1.5 bg-background/80 rounded-full text-sm font-medium">
@@ -564,6 +560,7 @@ const ProductGallery = ({ images, productName, badge, layout = 'vertical' }: Pro
               onTouchStart={handleTouchStart}
               onTouchMove={handleTouchMove}
               onTouchEnd={handleTouchEnd}
+              onTouchCancel={resetTouch}
             >
               <img
                 src={optimizeImage(images[currentIndex], { width: 1600, quality: 85, resize: "contain" })}

@@ -31,7 +31,9 @@ test("hero retains document geometry across zoom, slides and motion opt-out", as
   await page.goto("/");
   const hero = page.locator("#inicio");
   await hero.locator(".hero-slide-active img:visible").first().waitFor();
-    const geometry = () => hero.evaluate((element) => {
+  const reject = page.getByRole("dialog", { name: "Consentimento de cookies" }).getByRole("button", { name: "Recusar" });
+  if (await reject.isVisible()) await reject.click();
+  const geometry = () => hero.evaluate((element) => {
     const bounds = element.getBoundingClientRect();
     return { height: bounds.height, top: bounds.top + window.scrollY, scroll: window.scrollY };
   });
@@ -41,7 +43,7 @@ test("hero retains document geometry across zoom, slides and motion opt-out", as
     expect(Math.abs((await geometry()).height - initial.height)).toBeLessThan(1);
   }
   for (const slide of [2, 3, 1]) {
-    await page.getByRole("button", { name: `Slide ${slide}`, exact: true }).evaluate((el) => (el as HTMLButtonElement).click());
+    await page.getByRole("button", { name: `Slide ${slide}`, exact: true }).click();
     for (let sample = 0; sample < 8; sample += 1) {
       await page.waitForTimeout(100);
       const current = await geometry();
@@ -53,6 +55,6 @@ test("hero retains document geometry across zoom, slides and motion opt-out", as
   await expect(page.getByRole("button", { name: "Reduzir animações da interface" })).toHaveCount(0);
   await page.emulateMedia({ reducedMotion: 'reduce' });
   expect(Math.abs((await geometry()).height - initial.height)).toBeLessThan(1);
-  await page.getByRole("button", { name: "Slide 2", exact: true }).evaluate((el) => (el as HTMLButtonElement).click());
+  await page.getByRole("button", { name: "Slide 2", exact: true }).click();
   expect(Math.abs((await geometry()).height - initial.height)).toBeLessThan(1);
 });
