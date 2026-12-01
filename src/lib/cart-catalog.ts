@@ -23,7 +23,7 @@ export const reconcileCartCatalog = (items: CartItem[], products: CartCatalogPro
       throw new Error('Não foi possível conferir os valores deste produto. Tente novamente.');
     }
     const quantity = Math.max(product.min_quantity, item.quantity);
-    if (item.price !== product.price || item.minQuantity !== product.min_quantity || quantity !== item.quantity || item.slug !== product.slug || item.originalPrice !== (product.original_price ?? undefined)) changed = true;
+    if (item.price !== product.price || item.minQuantity !== product.min_quantity || quantity !== item.quantity || item.slug !== product.slug) changed = true;
     return { ...item, name: product.name, slug: product.slug, price: product.price, originalPrice: product.original_price ?? undefined, minQuantity: product.min_quantity, quantity };
   });
   return { items: nextItems, changed };

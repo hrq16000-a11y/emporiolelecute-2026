@@ -15,6 +15,11 @@ describe('Round 2 catalog preflight', () => {
     expect(result.items[0].price).toBe(12.5);
     expect(item.price).toBe(9.99);
   });
+  it('does not block checkout when only the strikethrough price is missing', () => {
+    const result = reconcileCartCatalog([item], [{ ...product, original_price: 19.9 }]);
+    expect(result.changed).toBe(false);
+    expect(result.items[0].originalPrice).toBe(19.9);
+  });
   it('rejects negative client values', () => {
     expect(() => reconcileCartCatalog([{ ...item, price: -1 }], [product])).toThrow();
   });

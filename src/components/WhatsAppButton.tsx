@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 import { useLocation } from "react-router-dom";
 import { useContactInfo } from "@/hooks/useContactInfo";
 import { markLead } from "@/lib/visitor";
-import { CONSENT_LAYER, MODAL_LAYER, useStorefrontLayers } from "@/lib/storefront-layers";
+import { MODAL_LAYER, useStorefrontLayers } from "@/lib/storefront-layers";
 
 interface Props {
   /** Mensagem pré-preenchida no WhatsApp. Se omitida, usa a padrão genérica. */
@@ -22,7 +22,7 @@ const WhatsAppButton = ({ message, ariaLabel }: Props = {}) => {
   const href = buildWhatsappUrl(message || DEFAULT_MESSAGE);
   const layers = useStorefrontLayers();
   // Controles fixos não devem disputar o consentimento nem um diálogo ativo.
-  if (layers & (CONSENT_LAYER | MODAL_LAYER)) return null;
+  if (layers & MODAL_LAYER) return null;
 
   // No carrinho: dispara o mesmo fluxo do botão "Finalizar pelo WhatsApp" (valida formulário antes)
   if (isCart) {

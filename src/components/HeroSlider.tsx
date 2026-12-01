@@ -186,7 +186,7 @@ function SlideBannerMobile({
         decoding="async"
         width={963}
         height={565}
-        className="w-full h-full object-contain block"
+        className="w-full h-full object-contain block hero-kenburns"
       />
     </div>
   );
@@ -218,7 +218,7 @@ function SlideBannerDesktop({
         decoding="async"
         width={1900}
         height={565}
-        className="w-full h-full object-contain block"
+        className="w-full h-full object-contain block hero-kenburns"
       />
     </div>
   );
@@ -249,7 +249,7 @@ function SlideRenderer({ slide, isPriority }: { slide: HeroSlide; isPriority: bo
           decoding="async"
           width={1900}
           height={565}
-          className="w-full h-full object-contain block"
+          className="w-full h-full object-contain block hero-kenburns"
         />
       </picture>
     );
