@@ -2,11 +2,18 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { renderHook, act } from "@testing-library/react";
 import { useAccessibleCarousel } from "./useAccessibleCarousel";
 
-function setupDom(total: number, itemW = 100, viewport = 100) {
+function setupDom(total: number, itemW = 100, viewport = 100, offset = 0, scale = 1) {
   const scroller = document.createElement("div");
   Object.defineProperty(scroller, "clientWidth", { configurable: true, value: viewport });
   Object.defineProperty(scroller, "scrollWidth", { configurable: true, value: itemW * total });
   scroller.scrollLeft = 0;
+  const rect = (left: number, width: number): DOMRect => ({
+    x: left, y: 0, left, right: left + width, top: 0, bottom: 50,
+    width, height: 50, toJSON: () => ({}),
+  } as DOMRect);
+  Object.defineProperty(scroller, "getBoundingClientRect", {
+    configurable: true, value: () => rect(offset, viewport * scale),
+  });
   scroller.scrollTo = vi.fn((opts: ScrollToOptions) => {
     scroller.scrollLeft = opts.left ?? 0;
   }) as unknown as typeof scroller.scrollTo;
@@ -16,8 +23,9 @@ function setupDom(total: number, itemW = 100, viewport = 100) {
   const items: HTMLElement[] = [];
   for (let i = 0; i < total; i++) {
     const el = document.createElement("a");
-    Object.defineProperty(el, "offsetLeft", { configurable: true, value: i * itemW });
-    Object.defineProperty(el, "offsetWidth", { configurable: true, value: itemW });
+    Object.defineProperty(el, "getBoundingClientRect", {
+      configurable: true, value: () => rect(offset + (i * itemW - scroller.scrollLeft) * scale, itemW * scale),
+    });
     el.focus = vi.fn();
     items.push(el);
   }
@@ -25,8 +33,8 @@ function setupDom(total: number, itemW = 100, viewport = 100) {
 }
 
 /** Render hook with DOM attached AND scroll listener wired up. */
-function mount(total: number, itemW = 100, viewport = 100, threshold?: number) {
-  const dom = setupDom(total, itemW, viewport);
+function mount(total: number, itemW = 100, viewport = 100, threshold?: number, offset = 0, scale = 1) {
+  const dom = setupDom(total, itemW, viewport, offset, scale);
   // Start with total=0 so first effect doesn't add a listener; then rerender
   // with the real total — at that point refs are set and the listener attaches.
   const { result, rerender } = renderHook(
@@ -128,5 +136,15 @@ describe("useAccessibleCarousel — keyboard intent ownership", () => {
     act(() => result.current.pointerHandlers.onPointerDown({ pointerType: "touch" } as React.PointerEvent<HTMLDivElement>));
     scrollTo(scroller, 200);
     expect(result.current.activeIdx).toBe(2);
+  });
+});
+
+
+describe("useAccessibleCarousel — transformed layout", () => {
+  it("centers a keyboard target in scroll coordinates under an offset parent and scale", () => {
+    const { result, scroller } = mount(4, 100, 100, undefined, 240, 1.25);
+    act(() => result.current.onKeyDown({ key: "End", preventDefault: vi.fn() } as unknown as React.KeyboardEvent<HTMLDivElement>));
+    expect(scroller.scrollTo).toHaveBeenCalledWith(expect.objectContaining({ left: 300 }));
+    expect(result.current.activeIdx).toBe(3);
   });
 });
