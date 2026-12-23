@@ -22,6 +22,8 @@ DECLARE
   v_price numeric;
   v_product_id uuid;
   v_name text;
+  v_is_active boolean;
+  v_min_quantity int;
   v_items jsonb := '[]'::jsonb;
   c record;
 BEGIN
@@ -71,15 +73,26 @@ BEGIN
     IF coalesce(length(v_item->>'product_slug'),0) = 0 OR length(v_item->>'product_slug') > 300 THEN
       RAISE EXCEPTION 'Invalid product on item';
     END IF;
-    SELECT p.id, p.price, p.name INTO v_product_id, v_price, v_name
+    SELECT p.id, p.price, p.name, p.is_active, p.min_quantity
+      INTO v_product_id, v_price, v_name, v_is_active, v_min_quantity
       FROM public.products p WHERE p.slug = v_item->>'product_slug' LIMIT 1;
     IF v_product_id IS NULL THEN
-      SELECT p.id, p.price, p.name INTO v_product_id, v_price, v_name
+      SELECT p.id, p.price, p.name, p.is_active, p.min_quantity
+        INTO v_product_id, v_price, v_name, v_is_active, v_min_quantity
         FROM public.product_slugs s JOIN public.products p ON p.id = s.product_id
        WHERE s.slug = lower(v_item->>'product_slug') LIMIT 1;
     END IF;
-    IF v_product_id IS NULL OR v_price IS NULL OR v_price < 0 THEN
+    -- Validate the resolved product identically for canonical slugs and aliases.
+    -- Under SECURITY DEFINER, frontend filtering and RLS alone are insufficient.
+    IF v_product_id IS NULL OR v_price IS NULL OR v_price < 0
+       OR v_is_active IS DISTINCT FROM TRUE THEN
       RAISE EXCEPTION 'Produto indisponível no catálogo';
+    END IF;
+    IF v_min_quantity IS NULL OR v_min_quantity < 1 THEN
+      RAISE EXCEPTION 'Quantidade mínima inválida no catálogo';
+    END IF;
+    IF v_qty < v_min_quantity THEN
+      RAISE EXCEPTION 'Quantidade abaixo do mínimo do produto';
     END IF;
     v_subtotal := v_subtotal + v_price * v_qty;
     v_items := v_items || jsonb_build_array(jsonb_build_object(
@@ -90,6 +103,7 @@ BEGIN
       'unit_price', v_price,
       'personalization', v_item->>'personalization'));
     v_product_id := NULL; v_price := NULL; v_name := NULL;
+    v_is_active := NULL; v_min_quantity := NULL;
   END LOOP;
 
   IF v_subtotal > 1000000 THEN
