@@ -21,7 +21,7 @@ const WhatsAppButton = ({ message, ariaLabel }: Props = {}) => {
   const { buildWhatsappUrl } = useContactInfo();
   const href = buildWhatsappUrl(message || DEFAULT_MESSAGE);
   const layers = useStorefrontLayers();
-  // Controles fixos não devem disputar o consentimento nem um diálogo ativo.
+  // Contato permanece visível acima do consentimento, mas não compete com diálogo modal.
   if (layers & MODAL_LAYER) return null;
 
   // No carrinho: dispara o mesmo fluxo do botão "Finalizar pelo WhatsApp" (valida formulário antes)

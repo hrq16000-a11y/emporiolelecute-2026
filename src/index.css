@@ -200,7 +200,8 @@
      e evita sobreposição com sticky CTA / footer no mobile */
   .whatsapp-float {
     @apply fixed right-4 sm:right-6 z-50;
-    bottom: calc(1.25rem + env(safe-area-inset-bottom, 0px));
+    bottom: max(calc(1.25rem + env(safe-area-inset-bottom, 0px)), calc(var(--storefront-consent-bottom, 0px) + 0.75rem));
+    /* A área do banner inferior é medida em tempo real, inclusive após o resize. */
     /* Contato disponível sem movimento perpétuo durante a navegação. */
   }
 

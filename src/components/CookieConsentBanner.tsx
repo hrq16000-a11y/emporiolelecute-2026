@@ -1,5 +1,5 @@
 // Banner de consentimento LGPD — compacto, controlado pelo admin via cookie_consent_config.
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { Cookie, X } from "lucide-react";
 import { getConsentStatus, recordConsent } from "@/hooks/useVisitorTracking";
@@ -39,6 +39,7 @@ const DEFAULT_CFG: Config = {
 export default function CookieConsentBanner() {
   const [visible, setVisible] = useState(false);
   const [cfg, setCfg] = useState<Config>(DEFAULT_CFG);
+  const bannerRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (window.location.pathname.startsWith("/admin")) return;
@@ -66,6 +67,28 @@ export default function CookieConsentBanner() {
     };
   }, []);
 
+  // The WhatsApp shortcut remains available by design. Reserve the measured
+  // bottom obstruction before painting, rather than guessing a banner height.
+  // The controls stay in their original layer and consent is never implicit.
+  useLayoutEffect(() => {
+    const banner = bannerRef.current;
+    if (!visible || cfg.position !== "bottom" || !banner) return;
+    const root = document.documentElement;
+    const update = () => {
+      const occupied = Math.max(0, window.innerHeight - banner.getBoundingClientRect().top);
+      root.style.setProperty("--storefront-consent-bottom", `${occupied}px`);
+    };
+    update();
+    const observer = typeof ResizeObserver !== "undefined" ? new ResizeObserver(update) : undefined;
+    observer?.observe(banner);
+    window.addEventListener("resize", update);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener("resize", update);
+      root.style.removeProperty("--storefront-consent-bottom");
+    };
+  }, [visible, cfg.position]);
+
   if (!visible) return null;
 
   const handle = (accepted: boolean) => {
@@ -78,6 +101,7 @@ export default function CookieConsentBanner() {
 
   return (
     <div
+      ref={bannerRef}
       role="dialog"
       data-storefront-layer="consent"
       aria-label="Consentimento de cookies"
