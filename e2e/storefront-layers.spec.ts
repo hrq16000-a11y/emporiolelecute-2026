@@ -2,11 +2,11 @@ import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { PDP_TEST_SLUG, usePdpCatalog } from "./fixtures/pdp-catalog";
 
-async function mockHome(page: Page) {
+async function mockHome(page: Page, position: "top" | "bottom" = "bottom") {
   await page.route("**/rest/v1/**", route => {
     const url = new URL(route.request().url());
     if (url.pathname.endsWith("/cookie_consent_config")) {
-      return route.fulfill({ json: { is_enabled: true, delay_ms: 0 } });
+      return route.fulfill({ json: { is_enabled: true, delay_ms: 0, position } });
     }
     if (url.pathname.endsWith("/social_proof_settings")) {
       return route.fulfill({ json: { is_enabled: true, initial_delay_ms: 250, visible_ms: 25000, interval_ms: 2000, position: "bottom-right" } });
@@ -39,11 +39,30 @@ test("consentimento, convite e prova social não competem; convite devolve foco"
   await page.waitForTimeout(8300);
   await expect(invite).toHaveCount(0);
   await expect(proof).toHaveCount(0);
-  await expect(whatsapp).toHaveCount(0);
+  // A regra da main mantém WhatsApp disponível, sem encobrir o consentimento.
+  await expect(whatsapp).toBeVisible();
+  const originalViewport = page.viewportSize();
+  for (const [width, height] of [[320, 568], [390, 844], [820, 1180], [1440, 900]]) {
+    await page.setViewportSize({ width, height });
+    await expect.poll(async () => {
+      const banner = await cookies.boundingBox();
+      const link = await whatsapp.boundingBox();
+      if (!banner || !link || link.y < 0 || link.x < 0 || link.x + link.width > width + 1 || link.y + link.height > banner.y) return false;
+      return whatsapp.evaluate((el) => {
+        const box = el.getBoundingClientRect();
+        const target = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+        return !!target && el.contains(target);
+      });
+    }, { message: `WhatsApp deve ficar acessível acima do consentimento em ${width}×${height}` }).toBe(true);
+    await expect(cookies.getByRole("button", { name: "Recusar" })).toBeVisible();
+    await expect(cookies.getByRole("button", { name: "Aceitar" })).toBeVisible();
+  }
+  if (originalViewport) await page.setViewportSize(originalViewport);
   expect(await page.evaluate(() => sessionStorage.getItem("lelecute_natal_2026_invite_seen"))).toBeNull();
 
   await cookies.getByRole("button", { name: "Recusar" }).click();
   await expect(cookies).toHaveCount(0);
+  await expect.poll(() => page.evaluate(() => document.documentElement.style.getPropertyValue("--storefront-consent-bottom"))).toBe("");
   await expect(whatsapp).toBeVisible();
   await expect(proof).toBeVisible();
   await campaignLink.focus();
@@ -70,6 +89,24 @@ test("consentimento, convite e prova social não competem; convite devolve foco"
   await page.emulateMedia({ reducedMotion: "no-preference" });
   await expect(whatsapp).toHaveCSS("animation-name", "none");
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
+});
+
+test("banner no topo não altera o rodapé do WhatsApp", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await mockHome(page, "top");
+  await page.goto("/", { waitUntil: "domcontentloaded" });
+  const cookies = page.getByRole("dialog", { name: "Consentimento de cookies" });
+  const whatsapp = page.getByRole("link", { name: "Contato via WhatsApp", exact: true });
+  await expect(cookies).toBeVisible();
+  await expect(whatsapp).toBeVisible();
+  await expect.poll(async () => {
+    const banner = await cookies.boundingBox();
+    const link = await whatsapp.boundingBox();
+    return !!banner && !!link && banner.y + banner.height <= link.y;
+  }).toBe(true);
+  expect(await page.evaluate(() => document.documentElement.style.getPropertyValue("--storefront-consent-bottom"))).toBe("");
+  await cookies.getByRole("button", { name: "Recusar" }).click();
+  await expect(cookies).toHaveCount(0);
 });
 
 test("exit intent não interfere com edição ou lightbox, mas mantém convite legítimo", async ({ page }) => {
