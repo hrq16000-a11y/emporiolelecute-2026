@@ -51,7 +51,7 @@ test('pure tracking projection hides private fields and checks verified identity
   assert.equal(mayReadOrderDetails({ email: emailB }, emailA, true), true);
 });
 
-test('disposable stack: real Auth sessions, cross-customer RLS and authoritative checkout prices', async () => {
+test('disposable stack: real Auth sessions, cross-customer RLS and authoritative checkout prices', async (t) => {
   const admin = success(await request('/auth/v1/token?grant_type=password', { method: 'POST', body: { email: 'admin@local.test', password: 'admin123' } }), 'local seed admin login');
   const signup = async email => success(await request('/auth/v1/signup', { method: 'POST', body: { email, password } }), 'synthetic signup');
   const a = await signup(emailA), b = await signup(emailB);
@@ -106,5 +106,62 @@ test('disposable stack: real Auth sessions, cross-customer RLS and authoritative
   } else {
     assert.ok(['P0001', '22023', '23514'].includes(altered.data?.code), 'Tamper rejected for expected validation class');
     assert.equal(saved.length, 0, 'Rejected checkout must not leave a row');
+  }
+
+  // Deliberate regression probes on the existing synthetic seed product only.
+  // Keep these strict: a client-side filter cannot authorize a SECURITY DEFINER RPC.
+  // The disposable workflow already blocks non-loopback egress; no hosted data is used.
+  const fixtureQuery = query('id,slug,is_active,min_quantity', 'slug', product.slug);
+  const readFixture = async () => {
+    const rows = success(await request(rest('products', fixtureQuery), { token: admin.access_token }), 'read synthetic catalog fixture');
+    assert.equal(rows.length, 1);
+    return rows[0];
+  };
+  const fixture = await readFixture();
+  assert.equal(fixture.is_active, true, 'Positive seed fixture must be active');
+  const configureFixture = async (fields) => {
+    const rows = success(await request(rest('products', query('id,is_active,min_quantity', 'id', fixture.id)), {
+      token: admin.access_token, method: 'PATCH', body: fields, prefer: 'return=representation',
+    }), 'configure synthetic catalog fixture');
+    assert.equal(rows.length, 1);
+    const current = await readFixture();
+    for (const [field, expected] of Object.entries(fields)) assert.equal(current[field], expected, 'Fixture field ' + field);
+  };
+  const qtyPayload = (orderCode, quantity) => {
+    const order = payload(orderCode, price);
+    order._items[0].quantity = quantity;
+    order._order.subtotal = price * quantity;
+    order._order.total = price * quantity;
+    return order;
+  };
+  const rejectUnavailable = async (quantity, label) => {
+    const orderCode = code();
+    const result = await rpc('create_order_with_items', qtyPayload(orderCode, quantity));
+    const rows = await readOrder(orderCode);
+    // Prove rejection and atomicity, not merely an HTTP error. No test is
+    // satisfied by RLS hiding an order: readback uses the verified local admin.
+    assert.deepEqual(rows, [], label + ': rejected checkout must not persist an order (HTTP ' + result.status + ')');
+    assert.ok(result.status >= 400 && result.status < 500, label + ': expected validation rejection');
+    assert.ok(['P0001', '22023', '23514'].includes(result.data?.code), label + ': expected domain validation class, not schema/network failure');
+  };
+  try {
+    await configureFixture({ is_active: true, min_quantity: 2 });
+    const validCode = code();
+    success(await rpc('create_order_with_items', qtyPayload(validCode, 2)), 'positive control: active item at minimum quantity');
+    const validRows = await readOrder(validCode);
+    assert.equal(validRows.length, 1);
+    assert.equal(Number(validRows[0].total), price * 2);
+
+    // Independent subtests record both missing validations in the same run.
+    // They are intentionally strict and may fail until the RPC is hardened.
+    await t.test('checkout rejects active product below its catalog minimum quantity', async () => {
+      await rejectUnavailable(1, 'below catalog minimum');
+    });
+    await t.test('checkout rejects inactive product even at valid quantity', async () => {
+      await configureFixture({ is_active: false, min_quantity: 2 });
+      await rejectUnavailable(2, 'inactive product');
+    });
+  } finally {
+    await configureFixture({ is_active: fixture.is_active, min_quantity: fixture.min_quantity });
   }
 });
