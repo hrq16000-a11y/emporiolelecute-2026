@@ -11,6 +11,7 @@ import { HOME_SECTIONS_REGISTRY } from "@/lib/homeSectionsRegistry";
 import { HomeRegistryProvider } from "@/contexts/HomeRegistry";
 import { NatalHomeSpotlight, NatalWelcomeInvite } from "@/components/NatalHomeCampaign";
 import HeroLoading from "@/components/HeroLoading";
+import HomeSectionErrorBoundary from "@/components/HomeSectionErrorBoundary";
 
 /**
  * Altura realista de cada seção, usada no skeleton para reservar espaço
@@ -73,15 +74,17 @@ const Index = () => {
                 }
                 return (
                   <Fragment key={section.id}>
-                    <Suspense fallback={<SectionFallback name={section.component_name} />}>
-                      {index === 0 || section.component_name === "HeroSlider" ? (
-                        <Component {...(section.editable_props || {})} />
-                      ) : (
-                        <div className="scroll-3d">
+                    <HomeSectionErrorBoundary key={section.component_name} name={section.component_name}>
+                      <Suspense fallback={<SectionFallback name={section.component_name} />}>
+                        {index === 0 || section.component_name === "HeroSlider" ? (
                           <Component {...(section.editable_props || {})} />
-                        </div>
-                      )}
-                    </Suspense>
+                        ) : (
+                          <div className="scroll-3d">
+                            <Component {...(section.editable_props || {})} />
+                          </div>
+                        )}
+                      </Suspense>
+                    </HomeSectionErrorBoundary>
                     {index === christmasAfter && <NatalHomeSpotlight />}
                   </Fragment>
                 );

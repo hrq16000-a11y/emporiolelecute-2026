@@ -172,3 +172,27 @@ test("exit intent não interfere com edição ou lightbox, mas mantém convite l
   await trigger();
   await expect(exit).toBeHidden();
 });
+
+test("falha ao importar kits não derruba outras seções nem o contato", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await mockHome(page);
+  await page.route("**/rest/v1/home_sections?*", route =>
+    route.fulfill({ json: [
+      { id: "kit-fixture", section_key: "kits", component_name: "FeaturedKits", is_visible: true, position: 10, editable_props: {} },
+      { id: "about-fixture", section_key: "about", component_name: "AboutAtelier", is_visible: true, position: 20, editable_props: {} },
+    ] }),
+  );
+  let failedRequests = 0;
+  await page.route(/\/(?:src\/components\/FeaturedKits\.tsx|assets\/FeaturedKits-[^/?]+\.js)(?:\?|$)/, route => {
+    failedRequests += 1;
+    return route.abort("failed");
+  });
+  await page.goto("/", { waitUntil: "domcontentloaded" });
+  const fallback = page.getByRole("region", { name: "Seção temporariamente indisponível" });
+  await expect(fallback.getByRole("link", { name: "Explorar o catálogo" })).toHaveAttribute("href", "/produtos");
+  expect(failedRequests).toBeGreaterThan(0);
+  await expect(page.getByRole("heading", { name: "Sobre o ateliê" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Contato via WhatsApp", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Algo deu errado" })).toHaveCount(0);
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
+});
