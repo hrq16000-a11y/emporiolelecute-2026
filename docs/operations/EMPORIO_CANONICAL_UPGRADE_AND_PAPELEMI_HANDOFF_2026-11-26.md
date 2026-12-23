@@ -95,3 +95,14 @@ Achados da auditoria naquele snapshot:
 Retomar a atualização **na origem Empório**, usando PR #10 como frente de upgrade já existente. Primeiro corrigir os três jobs Playwright remotos com base nos logs, separando falhas reais de regressões e problemas de fixture/seletores. Em seguida reexecutar apenas os testes afetados, depois os gates completos necessários. Reconciliar as PRs #9, #1, #6 e #7 sem descartar trabalho.
 
 Após o upgrade do Empório estar aprovado e integrado em um checkpoint controlado, produzir um manifesto de transferência por módulo/migration para a PapeLemi. Até lá, a PapeLemi não é a fonte de atualização.
+
+
+## 8. Checkpoint posterior — 2026-11-28 (PR #11)
+
+Este checkpoint complementa os registros históricos acima. A PR #11 (`8061da96` antes da reconciliação) recebeu atualização a partir de `main` (`4f73cce4`), preservando os portfólios visuais do catálogo, o proprietário único do canonical, os metadados e os testes de screenshot da PDP já presentes na main. A correção geométrica e a observação de resize dos carrosséis foram combinadas com a seleção por teclado e redução de movimento. Os testes de catálogo abrangidos usam fixtures sintéticas e a CI força um endpoint Supabase local. O workflow anterior `45878097232` não valida a nova árvore; aguardar a CI desta revisão.
+
+**Gate de publicação:** manter produção inalterada até confirmar, em evidência somente leitura, que a RPC hospedada `create_order_with_items` calcula os totais com os preços e regras do catálogo (não confia em valores do cliente). A PR #9 permanece separada, com ensaios anteriores apenas em banco descartável. A consulta de status do banco pelo conector Lovable falhou; não houve consulta SQL, criação de pedido, migration hospedada nem fila de agente Lovable.
+
+### Direção aprovada para uma etapa futura: infraestrutura multiloja
+
+O Empório continua no Supabase gerenciado pelo Lovable. Planejar posteriormente sua migração para o Supabase dedicado da PapeLemi, com segregação por loja; esta revisão não inicia a migração. Antes do corte, inventariar schemas, dados, autenticação, objetos de Storage, funções e integrações; definir um identificador de loja inequívoco (`store_id`/`store_key`), vínculos de usuários e permissões por loja, chaves/constraints e índices que incluam a loja onde aplicável. Validar RLS, RPCs (inclusive funções SECURITY DEFINER), Edge Functions, Storage e acessos administrativos por tenant, sem acesso cruzado por padrão. Manter catálogo, estoque, clientes, pedidos, pagamentos e configurações segregados, inclusive em rotinas de reconciliação. Usar staging isolado, backup verificável, ensaio com dados sintéticos, testes negativos entre lojas e plano de rollback antes de qualquer transferência ou corte de produção. Não compartilhar secrets ou misturar os dados comerciais das duas lojas. A aprovação da direção arquitetural não equivale a aprovar a transferência de dados agora.
